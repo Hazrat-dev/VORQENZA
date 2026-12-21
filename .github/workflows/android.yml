@@ -15,10 +15,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract Game
+      - name: Extract Game and Fix Scripts
+        shell: bash
         run: |
           unzip -oq VORQENZA_Android_Game_Project.zip -d .
           test -f VORQENZA/project.godot
+          test -f VORQENZA/scripts/game.gd
+
+          sed -i \
+            's/var accelerating :=/var accelerating: bool =/' \
+            VORQENZA/scripts/game.gd
+
+          sed -i \
+            's/var braking :=/var braking: bool =/' \
+            VORQENZA/scripts/game.gd
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -29,9 +39,11 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android Packages
+      - name: Install Android SDK Packages
         run: |
+          sdkmanager --licenses
           sdkmanager \
+            "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;23.2.8568313"
@@ -43,25 +55,30 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Configure Android
+      - name: Configure Godot
+        shell: bash
         run: |
           mkdir -p ~/.config/godot
+
           cat > ~/.config/godot/editor_settings-4.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
+
           [resource]
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
+          keytool -genkeypair \
+            -keystore "$GITHUB_WORKSPACE/debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
             -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA -keysize 2048 -validity 10000
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000
 
-      - name: Create Export Preset
+      - name: Create Android Export Preset
         run: |
           cat > VORQENZA/export_presets.cfg <<'EOF'
           [preset.0]
@@ -90,12 +107,12 @@ jobs:
           version/name="1.0"
           architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
-          keystore/debug="debug.keystore"
+          keystore/debug="$GITHUB_WORKSPACE/debug.keystore"
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
           EOF
 
-      - name: Import Game
+      - name: Import and Check Game
         run: |
           godot --headless --editor \
             --path VORQENZA --quit
@@ -103,10 +120,13 @@ jobs:
       - name: Build APK
         run: |
           mkdir -p VORQENZA/build
+
           godot --headless \
             --path VORQENZA \
             --export-debug Android \
             VORQENZA/build/VORQENZA.apk
+
+          test -s VORQENZA/build/VORQENZA.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -114,3 +134,4 @@ jobs:
           name: VORQENZA-Android
           path: VORQENZA/build/VORQENZA.apk
           if-no-files-found: error
+          retention-days: 14
