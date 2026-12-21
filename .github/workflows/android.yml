@@ -22,8 +22,47 @@ jobs:
           test -f VORQENZA/project.godot
           test -f VORQENZA/scripts/game.gd
 
-          sed -i 's/var accelerating :=/var accelerating: bool =/' VORQENZA/scripts/game.gd
-          sed -i 's/var braking :=/var braking: bool =/' VORQENZA/scripts/game.gd
+      - name: Fix Game Scripts and Android Settings
+        shell: bash
+        run: |
+          sed -i \
+            's/var accelerating :=/var accelerating: bool =/' \
+            VORQENZA/scripts/game.gd
+
+          sed -i \
+            's/var braking :=/var braking: bool =/' \
+            VORQENZA/scripts/game.gd
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("VORQENZA/project.godot")
+          lines = p.read_text().splitlines()
+
+          key = "textures/vram_compression/import_etc2_astc"
+          lines = [
+              line for line in lines
+              if not line.strip().startswith(key + "=")
+          ]
+
+          section = -1
+          for i, line in enumerate(lines):
+              if line.strip() == "[rendering]":
+                  section = i
+                  break
+
+          if section >= 0:
+              insert_at = section + 1
+              while insert_at < len(lines):
+                  if lines[insert_at].strip().startswith("["):
+                      break
+                  insert_at += 1
+              lines.insert(insert_at, key + "=true")
+          else:
+              lines.extend(["", "[rendering]", key + "=true"])
+
+          p.write_text("\n".join(lines) + "\n")
+          PY
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -42,8 +81,6 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;23.2.8568313"
-
-          adb start-server || true
 
       - name: Setup Godot
         uses: chickensoft-games/setup-godot@v2
@@ -75,15 +112,16 @@ jobs:
             -keysize 2048 \
             -validity 10000
 
-      - name: Create Export Preset
+      - name: Create Android Export Preset
         shell: bash
         run: |
-          cat > VORQENZA/export_presets.cfg <<'EOF'
+          cat > VORQENZA/export_presets.cfg <<EOF
           [preset.0]
 
           name="Android"
           platform="Android"
           runnable=true
+          advanced_options=false
           dedicated_server=false
           custom_features=""
           export_filter="all_resources"
@@ -104,6 +142,8 @@ jobs:
 
           architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
 
           version/code=1
           version/name="1.0"
@@ -112,7 +152,7 @@ jobs:
           package/name="VORQENZA"
           package/signed=true
 
-          keystore/debug="debug.keystore"
+          keystore/debug="$GITHUB_WORKSPACE/debug.keystore"
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
 
@@ -123,18 +163,22 @@ jobs:
           godot --headless --editor \
             --path VORQENZA --quit
 
-      - name: Validate Android Export
+      - name: Build Android APK
         shell: bash
         run: |
+          mkdir -p VORQENZA/build
+
           godot --headless --verbose \
             --path VORQENZA \
             --export-debug Android \
-            VORQENZA/build/VORQENZA.apk || {
-              echo "ANDROID EXPORT VALIDATION FAILED"
-              exit 1
-            }
+            VORQENZA/build/VORQENZA.apk
 
           test -s VORQENZA/build/VORQENZA.apk
+
+      - name: Verify APK
+        run: |
+          file VORQENZA/build/VORQENZA.apk
+          ls -lh VORQENZA/build/VORQENZA.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
