@@ -15,20 +15,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract Game and Fix Scripts
+      - name: Extract Game
         shell: bash
         run: |
           unzip -oq VORQENZA_Android_Game_Project.zip -d .
           test -f VORQENZA/project.godot
           test -f VORQENZA/scripts/game.gd
 
-          sed -i \
-            's/var accelerating :=/var accelerating: bool =/' \
-            VORQENZA/scripts/game.gd
-
-          sed -i \
-            's/var braking :=/var braking: bool =/' \
-            VORQENZA/scripts/game.gd
+          sed -i 's/var accelerating :=/var accelerating: bool =/' VORQENZA/scripts/game.gd
+          sed -i 's/var braking :=/var braking: bool =/' VORQENZA/scripts/game.gd
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -39,7 +34,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK Packages
+      - name: Install Android SDK
         run: |
           sdkmanager --licenses
           sdkmanager \
@@ -47,6 +42,8 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;23.2.8568313"
+
+          adb start-server || true
 
       - name: Setup Godot
         uses: chickensoft-games/setup-godot@v2
@@ -73,15 +70,17 @@ jobs:
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
+            -dname "CN=Hazratullah Hakimi,O=VORQENZA,C=AF" \
             -keyalg RSA \
             -keysize 2048 \
             -validity 10000
 
-      - name: Create Android Export Preset
+      - name: Create Export Preset
+        shell: bash
         run: |
           cat > VORQENZA/export_presets.cfg <<'EOF'
           [preset.0]
+
           name="Android"
           platform="Android"
           runnable=true
@@ -97,34 +96,43 @@ jobs:
           encrypt_directory=false
 
           [preset.0.options]
+
           custom_template/debug=""
           custom_template/release=""
+
           gradle_build/use_gradle_build=false
+
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+
+          version/code=1
+          version/name="1.0"
+
           package/unique_name="com.hazratullahhakimi.vorqenza"
           package/name="VORQENZA"
           package/signed=true
-          version/code=1
-          version/name="1.0"
-          architectures/armeabi-v7a=false
-          architectures/arm64-v8a=true
-          keystore/debug="$GITHUB_WORKSPACE/debug.keystore"
+
+          keystore/debug="debug.keystore"
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
+
           EOF
 
-      - name: Import and Check Game
+      - name: Import Game
         run: |
           godot --headless --editor \
             --path VORQENZA --quit
 
-      - name: Build APK
+      - name: Validate Android Export
+        shell: bash
         run: |
-          mkdir -p VORQENZA/build
-
-          godot --headless \
+          godot --headless --verbose \
             --path VORQENZA \
             --export-debug Android \
-            VORQENZA/build/VORQENZA.apk
+            VORQENZA/build/VORQENZA.apk || {
+              echo "ANDROID EXPORT VALIDATION FAILED"
+              exit 1
+            }
 
           test -s VORQENZA/build/VORQENZA.apk
 
@@ -134,4 +142,4 @@ jobs:
           name: VORQENZA-Android
           path: VORQENZA/build/VORQENZA.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
